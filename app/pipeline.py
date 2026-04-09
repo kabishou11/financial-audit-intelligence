@@ -9,6 +9,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from app.config import Settings
+from app.enhancers import VisualEvidenceEnhancer
 from app.exporters import ensure_output_dir, write_folder_summary_csv, write_json, write_single_image_csv
 from app.llm_clients import OpenAICompatibleJsonClient
 from app.models import FolderSummaryRecord, IssueItem, SingleImageRecord, TaskOutput, VisualAnalysisResult
@@ -78,6 +79,7 @@ class VoucherAttachmentPipeline:
         self.classification_system_prompt = load_text(settings.classification_prompt_path)
         self.visual_analysis_system_prompt = load_text(settings.visual_analysis_prompt_path)
         self.rule_prompt_lines = build_rule_prompt_lines(self.rules)
+        self.visual_enhancer = VisualEvidenceEnhancer()
 
     def process_folder(self, folder_path: Path) -> TaskOutput:
         task_id = self._build_task_id(folder_path.name)
@@ -151,7 +153,13 @@ class VoucherAttachmentPipeline:
         )
         self._log_stage(event_logger, "visual_stage_done", folder=folder_path.name, file=image_path.name)
         visual_result = self._normalize_visual_result(visual_raw)
+        visual_result = self._enhance_visual_result(image_path, visual_raw, visual_result)
+        self._log_stage(event_logger, "visual_enhancement_done", folder=folder_path.name, file=image_path.name)
         candidate_rules = self._recall_candidate_rules_for_image(visual_result)
+        visual_result.evidence_summary = self.visual_enhancer.build_evidence_summary(
+            visual_result.model_dump(mode="json"),
+            candidate_rules,
+        )
         candidate_prompt_lines = build_rule_prompt_lines(rule for rule, _ in candidate_rules)
 
         classification_user_prompt = f"""
@@ -209,6 +217,11 @@ class VoucherAttachmentPipeline:
             issues=normalized_issues,
             visual_analysis=visual_result.model_dump(mode="json"),
             raw_outputs={
+                "visual_raw": visual_raw,
+                "candidate_rules": [
+                    {"attachment_type": candidate_rule.attachment_type, **details}
+                    for candidate_rule, details in candidate_rules
+                ],
                 "classification": classification_raw,
                 "elements": elements_raw,
                 "issues": issues_raw,
@@ -608,6 +621,31 @@ class VoucherAttachmentPipeline:
             raw_json=visual_raw,
         )
 
+    def _enhance_visual_result(
+        self,
+        image_path: Path,
+        visual_raw: dict[str, Any],
+        visual_result: VisualAnalysisResult,
+    ) -> VisualAnalysisResult:
+        (
+            enhanced_signatures,
+            enhancement_trace,
+            confidence,
+            debug_payload,
+        ) = self.visual_enhancer.enhance_signatures_and_seals(
+            image_path=image_path,
+            visual_raw=visual_raw,
+            normalized_signatures=visual_result.signatures_and_seals,
+        )
+        visual_result.signatures_and_seals = enhanced_signatures
+        visual_result.enhancement_trace = enhancement_trace
+        visual_result.signature_seal_confidence = confidence
+        visual_result.raw_json = {
+            **visual_result.raw_json,
+            "enhancement_debug": debug_payload,
+        }
+        return visual_result
+
     def _recall_candidate_rules_for_image(
         self,
         visual_result: VisualAnalysisResult,
@@ -662,6 +700,7 @@ class VoucherAttachmentPipeline:
                 visual_result.document_category or "",
                 visual_result.specific_type or "",
                 visual_result.content_summary or "",
+                visual_result.evidence_summary or "",
                 flattened_entities,
                 flattened_signatures,
                 flattened_visuals,

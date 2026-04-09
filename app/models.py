@@ -21,6 +21,9 @@ class VisualAnalysisResult(BaseModel):
     signatures_and_seals: Any = Field(default_factory=dict)
     content_summary: str | None = None
     visual_elements: Any = Field(default_factory=dict)
+    evidence_summary: str | None = None
+    enhancement_trace: list[dict[str, Any]] = Field(default_factory=list)
+    signature_seal_confidence: float | None = None
     raw_json: dict[str, Any] = Field(default_factory=dict)
 
 

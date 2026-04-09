@@ -20,6 +20,54 @@ RULE_HINT_KEYWORDS: dict[str, list[str]] = {
     "经济组织内部结算凭证": ["结算凭证", "领款人", "证明人", "审核人", "内部结算"],
 }
 
+RULE_FIELD_ANCHORS: dict[str, list[str]] = {
+    "银行回单 / 电子回单": ["付款人账号", "收款人账号", "交易日期", "回单编号", "交易金额", "用途"],
+    "发票 / 电子发票": ["发票号码", "开票日期", "购买方", "销售方", "价税合计", "税额"],
+    "合同 / 协议": ["甲方", "乙方", "签订日期", "合同金额", "法定代表人", "合同编号"],
+    "大额支出审批表": ["审批意见", "经办人", "审核人", "批准人", "审批金额", "村务监督委员会", "专管员审批意见", "镇农办审批意见", "同意"],
+    "拨付请示": ["请示事项", "申请拨付", "资金用途", "请示单位", "审批意见", "批示", "同意"],
+    "会议纪要": ["会议时间", "会议地点", "参会人员", "会议议题", "形成决议"],
+    "会议决议或成员大会记录": ["成员大会", "代表会议", "表决结果", "决议事项", "主持人"],
+    "费用付款凭证": ["付款事由", "付款金额", "领款人", "经办人", "审核人"],
+    "报价单": ["报价单位", "单价", "数量", "报价日期", "报价金额"],
+}
+
+RULE_LAYOUT_HINTS: dict[str, list[str]] = {
+    "银行回单 / 电子回单": ["银行流水样式", "交易回单样式", "电子回单版式"],
+    "发票 / 电子发票": ["票据样式", "税务票据", "发票版式"],
+    "合同 / 协议": ["段落文本", "双方法律文本", "条款结构"],
+    "大额支出审批表": ["表格形式", "审批栏", "签批栏", "多栏审批"],
+    "拨付请示": ["请示正文", "批示栏", "行文格式"],
+    "会议纪要": ["纪要版式", "会议记录", "段落决议"],
+    "会议决议或成员大会记录": ["决议版式", "表决记录", "会议记录"],
+    "报价单": ["报价表格", "价格清单", "报价版式"],
+}
+
+RULE_SEAL_SIGNATURE_HINTS: dict[str, list[str]] = {
+    "合同 / 协议": ["法定代表人", "签字", "盖章", "合同专用章"],
+    "大额支出审批表": ["审批人", "审核人", "经办人", "盖章", "审批意见", "同意", "审批痕迹"],
+    "拨付请示": ["审批人", "分管领导", "主要领导", "盖章", "批示", "同意"],
+    "会议纪要": ["签字", "盖章", "主持人", "记录人", "审议意见"],
+    "会议决议或成员大会记录": ["签字", "盖章", "表决", "记录人", "同意"],
+    "费用付款凭证": ["领款人", "审核人", "批准人", "签字", "收款人签字"],
+}
+
+MANUAL_RULE_ALIASES: dict[str, list[str]] = {
+    "银行回单 / 电子回单": ["银行回单", "电子回单", "付款回单", "转账回单", "回执单", "电子回执"],
+    "发票 / 电子发票": ["发票", "电子发票", "增值税发票", "专票", "普票"],
+    "合同 / 协议": ["合同", "协议", "采购合同", "施工合同", "服务协议", "承包合同"],
+    "大额支出审批表": ["大额支出审批表", "审批表", "支出审批单", "费用审批表", "审批单"],
+    "拨付请示": ["拨付请示", "资金请示", "申请拨付", "拨款请示", "支付请示"],
+    "会议纪要": ["会议纪要", "办公会纪要", "专题会议纪要"],
+    "会议决议或成员大会记录": ["会议决议", "成员大会记录", "成员代表大会记录", "表决记录"],
+    "费用付款凭证": ["付款凭证", "费用付款凭证", "付款单", "付款申请单"],
+    "报价单": ["报价单", "报价表", "报价清单", "询价报价单"],
+    "经济组织内部结算凭证": ["内部结算凭证", "结算凭证", "内部结算单"],
+    "项目资金支付清单": ["支付清单", "项目支付清单", "资金支付清单"],
+    "发货单或送货单": ["发货单", "送货单", "出货单"],
+    "入库单或出库单": ["入库单", "出库单", "物资入库单", "物资出库单"],
+}
+
 
 def _split_multi_value(raw_value: str) -> list[str]:
     parts = [part.strip() for part in raw_value.replace("；", ";").replace("，", ",").split(",")]
@@ -29,7 +77,9 @@ def _split_multi_value(raw_value: str) -> list[str]:
 
 
 def _split_aliases(attachment_type: str) -> list[str]:
-    return [part.strip() for part in attachment_type.split("/") if part.strip()]
+    aliases = [part.strip() for part in attachment_type.split("/") if part.strip()]
+    aliases.extend(MANUAL_RULE_ALIASES.get(attachment_type, []))
+    return list(dict.fromkeys(alias for alias in aliases if alias))
 
 
 def _normalize_text(value: str) -> str:
@@ -136,6 +186,21 @@ def score_rule(
         for item in RULE_HINT_KEYWORDS.get(rule.attachment_type, [])
         if item and _normalize_text(item) in normalized_source
     )
+    field_anchor_hits = sum(
+        1
+        for item in RULE_FIELD_ANCHORS.get(rule.attachment_type, [])
+        if item and _normalize_text(item) in normalized_source
+    )
+    layout_hint_hits = sum(
+        1
+        for item in RULE_LAYOUT_HINTS.get(rule.attachment_type, [])
+        if item and _normalize_text(item) in normalized_source
+    )
+    seal_signature_hits = sum(
+        1
+        for item in RULE_SEAL_SIGNATURE_HINTS.get(rule.attachment_type, [])
+        if item and _normalize_text(item) in normalized_source
+    )
     overlap_ratio = (len(source_bigrams & rule_bigrams) / max(len(rule_bigrams), 1)) if rule_bigrams else 0.0
 
     score = (
@@ -144,6 +209,9 @@ def score_rule(
         + element_hits * element_bonus
         + phrase_hits * 0.8
         + hint_hits * 1.6
+        + field_anchor_hits * 1.4
+        + layout_hint_hits * 0.9
+        + seal_signature_hits * 1.1
         + overlap_ratio * bigram_weight
     )
     return score, {
@@ -152,6 +220,9 @@ def score_rule(
         "element_hits": float(element_hits),
         "phrase_hits": float(phrase_hits),
         "hint_hits": float(hint_hits),
+        "field_anchor_hits": float(field_anchor_hits),
+        "layout_hint_hits": float(layout_hint_hits),
+        "seal_signature_hits": float(seal_signature_hits),
         "bigram_overlap": round(overlap_ratio, 4),
         "score": round(score, 4),
     }
@@ -193,6 +264,9 @@ def recall_candidate_rules(
                     "element_hits": 0.0,
                     "phrase_hits": 0.0,
                     "hint_hits": 0.0,
+                    "field_anchor_hits": 0.0,
+                    "layout_hint_hits": 0.0,
+                    "seal_signature_hits": 0.0,
                     "bigram_overlap": 0.0,
                     "score": 0.0,
                 },
